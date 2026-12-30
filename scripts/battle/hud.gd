@@ -256,7 +256,7 @@ func _draw() -> void:
 		var wide := _width(banner, 22) + 48
 		draw_rect(Rect2(480 - wide / 2, 22, wide, 36), Color(INK, 0.85 * fade))
 		_text(Vector2(480 - wide / 2 + 24, 48), banner, 22, Color(PAPER, fade))
-	if reaction_help:
+	if reaction_help and mode != "talk":
 		_draw_keys([["Q", "Dodge", "no damage, tight timing"], ["W", "Block", "small damage, easier"],
 			["E", "Cover", "a friend takes it"]])
 	elif hint != "" and mode != "talk":
