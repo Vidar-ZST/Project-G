@@ -12,6 +12,9 @@ var enemies: Array[Combatant] = []
 var lead: Combatant
 var links := 0
 var round_number := 1
+var bonds: Dictionary = FightData.BONDS
+## Where luck comes from: returns 0 to 1. Tests replace it.
+var roll := func() -> float: return randf()
 
 var _acted := {}
 var _chain: Array[Combatant] = []
@@ -160,41 +163,60 @@ func start_party_phase() -> void:
 		member.sp = mini(member.max_sp, member.sp + FightData.RULES["round_sp"])
 
 
-## The friend who would jump in front of target: the one with the most HP.
-func coverer_for(target: Combatant) -> Combatant:
-	var best: Combatant = null
-	for member in living(party):
-		if member != target and (best == null or member.hp > best.hp):
-			best = member
-	return best
+## How close two party members are, 0 to 100. The order doesn't matter.
+func bond(a: Combatant, b: Combatant) -> int:
+	var pair := [a.id, b.id]
+	pair.sort()
+	return bonds.get("%s+%s" % pair, 0)
 
 
-## reaction is "none", "dodge", "block" or "cover".
+## The friend who jumps in front of target after a missed dodge, or null.
+## Only the closest friend who would survive gets a try, and it isn't certain:
+## the closer the friendship, the better the odds.
+func find_protector(attack: Dictionary, target: Combatant) -> Combatant:
+	if attack["target"] == "all":
+		return null
+	var limit: int = FightData.RULES["protect_bond"]
+	var closest: Combatant = null
+	for friend in living(party):
+		if friend == target or bond(friend, target) < limit or _protect_damage(attack, friend) >= friend.hp:
+			continue
+		if closest == null or bond(friend, target) > bond(closest, target):
+			closest = friend
+	if closest == null:
+		return null
+	var closeness := inverse_lerp(limit, 100.0, bond(closest, target))
+	var chance := lerpf(FightData.RULES["protect_chance_low"], FightData.RULES["protect_chance_high"], closeness)
+	return closest if roll.call() < chance else null
+
+
+func _protect_damage(attack: Dictionary, friend: Combatant) -> int:
+	return _damage_to(friend, attack["power"] * FightData.RULES["protect_multiplier"])
+
+
+func _damage_to(member: Combatant, amount: float) -> int:
+	return roundi(amount * (FightData.RULES["guard_multiplier"] if member.guarding else 1.0))
+
+
 ## Returns {hit, new_lead}; new_lead is null unless the lead just died.
-func enemy_hit(_enemy: Combatant, attack: Dictionary, target: Combatant, reaction: String) -> Dictionary:
+func enemy_hit(attack: Dictionary, target: Combatant, dodged: bool, protector: Combatant = null) -> Dictionary:
 	var victim := target
-	var amount: float = attack["power"]
-	match reaction:
-		"dodge":
-			amount = 0.0
-			target.sp = mini(target.max_sp, target.sp + FightData.RULES["dodge_sp"])
-		"block":
-			amount *= FightData.RULES["block_multiplier"]
-		"cover":
-			var friend := coverer_for(target)
-			if friend:
-				victim = friend
-				amount *= FightData.RULES["cover_multiplier"]
-	if victim.guarding:
-		amount *= FightData.RULES["guard_multiplier"]
-	victim.hp = maxi(0, victim.hp - roundi(amount))
+	var amount := 0
+	if dodged:
+		target.sp = mini(target.max_sp, target.sp + FightData.RULES["dodge_sp"])
+	elif protector:
+		victim = protector
+		amount = _protect_damage(attack, protector)
+	else:
+		amount = _damage_to(target, attack["power"])
+	victim.hp = maxi(0, victim.hp - amount)
 
 	var new_lead: Combatant = null
 	if not victim.alive() and victim == lead and not living(party).is_empty():
 		lead = living(party)[0]
 		new_lead = lead
 	return {
-		"hit": {"target": victim, "amount": roundi(amount), "affinity": "normal",
+		"hit": {"target": victim, "amount": amount, "affinity": "normal",
 			"knocked_down": false, "died": not victim.alive(), "heal": false},
 		"new_lead": new_lead,
 	}
