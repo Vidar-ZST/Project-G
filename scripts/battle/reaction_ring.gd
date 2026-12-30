@@ -38,5 +38,5 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, _radius(time_left), 0, TAU, 48, color if pressed else Color("f4ecdc"), 2.5)
 	if show_key and not pressed:
 		var font := ThemeDB.fallback_font
-		draw_rect(Rect2(-30, 104, 60, 22), Color("f4ecdc"))
-		draw_string(font, Vector2(-30, 120), "SPACE", HORIZONTAL_ALIGNMENT_CENTER, 60, 14, ink)
+		draw_rect(Rect2(-30, -126, 60, 22), Color("f4ecdc"))
+		draw_string(font, Vector2(-30, -110), "SPACE", HORIZONTAL_ALIGNMENT_CENTER, 60, 14, ink)
