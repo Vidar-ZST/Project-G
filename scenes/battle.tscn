@@ -1,0 +1,66 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/battle/battle.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/battle/hud.gd" id="2"]
+[ext_resource type="Texture2D" path="res://art/backgrounds/dungeon.png" id="3"]
+
+[node name="Battle" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Background" type="Sprite2D" parent="."]
+z_index = -10
+texture = ExtResource("3")
+centered = false
+
+[node name="Dust" type="CPUParticles2D" parent="."]
+modulate = Color(1, 0.86, 0.66, 0.35)
+position = Vector2(480, 270)
+amount = 40
+lifetime = 9.0
+preprocess = 9.0
+emission_shape = 3
+emission_rect_extents = Vector2(500, 270)
+direction = Vector2(1, -0.4)
+gravity = Vector2(0, 0)
+initial_velocity_min = 4.0
+initial_velocity_max = 16.0
+scale_amount_min = 1.0
+scale_amount_max = 2.5
+
+[node name="Arena" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="Effects" type="Node2D" parent="."]
+z_index = 20
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(480, 270)
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+
+[node name="Hud" type="Control" parent="Overlay"]
+script = ExtResource("2")
+
+[node name="End" type="ColorRect" parent="Overlay"]
+visible = false
+offset_right = 960.0
+offset_bottom = 540.0
+mouse_filter = 2
+color = Color(0.07, 0.04, 0.12, 0.82)
+
+[node name="Title" type="Label" parent="Overlay/End"]
+offset_top = 190.0
+offset_right = 960.0
+offset_bottom = 260.0
+theme_override_font_sizes/font_size = 48
+theme_override_colors/font_color = Color(1, 0.82, 0.4, 1)
+text = "Victory"
+horizontal_alignment = 1
+
+[node name="Again" type="Label" parent="Overlay/End"]
+offset_top = 280.0
+offset_right = 960.0
+offset_bottom = 310.0
+theme_override_font_sizes/font_size = 18
+text = "Press Enter to fight again"
+horizontal_alignment = 1
