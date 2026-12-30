@@ -351,6 +351,14 @@ func test_a_long_weapon_does_not_shift_the_feet() -> void:
 	check(SpriteArt.feet(ImageTexture.create_from_image(image)), Vector2(100, 190), "centred on the feet, not the sword")
 
 
+func test_idle_loops_and_every_other_pose_plays_once() -> void:
+	check(SpriteArt.frame_at("idle", 0.3, 4), 1, "idle, second frame")
+	check(SpriteArt.frame_at("idle", 0.9, 4), 0, "idle starts over")
+	check(SpriteArt.frame_at("attack", 0.15, 3), 1, "attacks play faster")
+	check(SpriteArt.frame_at("attack", 5.0, 3), 2, "attack holds its last frame")
+	check(SpriteArt.frame_at("hurt", 5.0, 1), 0, "single picture")
+
+
 func test_missing_pose_falls_back_to_idle() -> void:
 	var folder := "res://art/characters/kael"
 	check(SpriteArt.load_pose(folder, "no_such_pose"), load(folder + "/idle.png"), "idle used")

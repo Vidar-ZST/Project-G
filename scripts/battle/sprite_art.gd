@@ -4,6 +4,9 @@ extends RefCounted
 ##
 ## A picture wider than it is tall is an animation: square frames, left to right.
 
+const IDLE_FRAME_TIME := 0.2
+const ACTION_FRAME_TIME := 0.1
+
 
 static func frame_count(texture: Texture2D) -> int:
 	return maxi(1, texture.get_width() / texture.get_height())
@@ -31,3 +34,11 @@ static func load_pose(folder: String, pose: String) -> Texture2D:
 	if not ResourceLoader.exists(path):
 		path = folder + "/idle.png"
 	return load(path)
+
+
+## Which frame to show after this many seconds in a pose. Idle repeats.
+## Every other pose plays once and stays on its last frame.
+static func frame_at(pose: String, time: float, frames: int) -> int:
+	if pose == "idle":
+		return int(time / IDLE_FRAME_TIME) % frames
+	return mini(int(time / ACTION_FRAME_TIME), frames - 1)

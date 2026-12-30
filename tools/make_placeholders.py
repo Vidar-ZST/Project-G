@@ -1,7 +1,7 @@
 """Draws the placeholder characters and sounds. Needs: pip install pillow numpy
 
-Only rerun this if you want the placeholders back: it OVERWRITES the
-PNGs in the art folder. It is not part of the game.
+It only fills in files that are missing and never replaces one that exists.
+To get a placeholder back, delete the file first. It is not part of the game.
 """
 import math, os, sys, wave
 import numpy as np
@@ -9,6 +9,12 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SIZE = 200
+
+
+def missing(path):
+    """Real art must never be overwritten, so files that exist are left alone."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return not os.path.exists(path)
 
 
 def rgb(h):
@@ -356,8 +362,8 @@ def sheet(frames, path):
     out = Image.new("RGBA", (SIZE * len(frames), SIZE))
     for i, f in enumerate(frames):
         out.paste(f, (i * SIZE, 0))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    out.save(path)
+    if missing(path):
+        out.save(path)
 
 
 def draw_all():
@@ -378,7 +384,9 @@ def draw_all():
             icon = Image.new("RGBA", (128, 128), (58, 40, 80, 255))
             face = cv.image().crop((40, 50, 168, 178))
             icon.paste(face, (0, 0), face)
-            icon.save(os.path.join(ROOT, "art", "icon.png"))
+            path = os.path.join(ROOT, "art", "icon.png")
+            if missing(path):
+                icon.save(path)
     for name, fn in ENEMIES.items():
         for pose in POSES:
             frames = []
@@ -437,8 +445,8 @@ def background():
         d.polygon([(lx - 9, ly + 12), (lx + 1, ly - 22), (lx + 9, ly + 12)], fill=(232, 98, 40))
         d.polygon([(lx - 5, ly + 12), (lx + 1, ly - 8), (lx + 6, ly + 12)], fill=(255, 206, 96))
     path = os.path.join(ROOT, "art", "backgrounds", "dungeon.png")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    img.save(path)
+    if missing(path):
+        img.save(path)
 
 
 def icons():
@@ -447,8 +455,8 @@ def icons():
         img = Image.new("RGBA", (size, size))
         draw_fn(ImageDraw.Draw(img), rgb(color), mix(rgb(color), (255, 255, 255), .5), mix(rgb(color), (18, 10, 28), .75))
         path = os.path.join(ROOT, "art", "ui", name + ".png")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        img.save(path)
+        if missing(path):
+            img.save(path)
 
     def poly(*shapes):
         def fn(d, c, l, k):
@@ -481,8 +489,10 @@ def sound(name, seconds, fn, volume=0.5):
     rate = 22050
     t = np.arange(int(rate * seconds)) / rate
     data = np.clip(fn(t) * volume, -1, 1) * np.minimum(1, (seconds - t) / 0.02)
-    os.makedirs(os.path.join(ROOT, "audio"), exist_ok=True)
-    with wave.open(os.path.join(ROOT, "audio", name + ".wav"), "wb") as w:
+    path = os.path.join(ROOT, "audio", name + ".wav")
+    if not missing(path):
+        return
+    with wave.open(path, "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate)
         w.writeframes((data * 32767).astype("<i2").tobytes())
 

@@ -39,7 +39,7 @@ Replace the PNG with the same name and it shows up in the game. No code needed.
 
 - Use a transparent background. Party members face **right** and enemies face **left**.
 - Nothing is resized. Draw at the size you want to see in a 960x540 picture, which full screen shows at twice the size on a 1080p monitor.
-- For an animation, put square frames side by side in one picture. Four 240x240 frames make a 960x240 `idle.png`.
+- For an animation, put square frames side by side in one picture. Four 240x240 frames make a 960x240 `idle.png`. Idle repeats; every other pose plays once and stops on its last frame.
 - The game finds the feet by itself, so the empty space around the drawing doesn't matter.
 - A missing pose shows the idle picture. `face.png` (56x56) is the small picture on the party cards; without it the game cuts a piece out of the portrait.
 
@@ -56,4 +56,4 @@ Everything is in `scripts/data/fight_data.gd`: health, damage, weaknesses, dodge
 | `scripts/data/` | Names, numbers and dialogue |
 | `tests/run_tests.gd` | Checks the rules: `godot --headless --path . -s tests/run_tests.gd` |
 | `tests/playthrough.gd` | Plays whole fights by itself: `godot --headless --fixed-fps 60 --path . -s tests/playthrough.gd -- skill=good fights=3` |
-| `tools/make_placeholders.py` | Drew the placeholder art and sounds. Running it again overwrites the art. |
+| `tools/make_placeholders.py` | Draws placeholder art and sounds for files that are missing. It never replaces a file. |

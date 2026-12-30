@@ -3,7 +3,6 @@ extends Node2D
 ## One character on the battlefield: picture, movement and small effects.
 ## position is the spot on the floor where the feet are.
 
-const FRAME_TIME := 0.16
 const FLASH := """
 shader_type canvas_item;
 uniform vec4 tint : source_color = vec4(1.0);
@@ -66,6 +65,8 @@ func setup(combatant: Combatant, spot: Vector2) -> void:
 
 func pose(new_pose: String) -> void:
 	if _pose == new_pose:
+		if new_pose != "idle":
+			_clock = 0.0           # a second attack swings again
 		return
 	_pose = new_pose
 	var texture := SpriteArt.load_pose(_folder, new_pose)
@@ -78,8 +79,7 @@ func pose(new_pose: String) -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
-	if _sprite.hframes > 1:
-		_sprite.frame = int(_clock / FRAME_TIME) % _sprite.hframes
+	_sprite.frame = SpriteArt.frame_at(_pose, _clock, _sprite.hframes)
 	if not who.alive():
 		return
 	_sprite.position.y = -who.data.get("hover", 0)
@@ -189,6 +189,11 @@ func say(text: String, time := 3.0) -> void:
 	await get_tree().create_timer(time).timeout
 	if mine == _bubble_id:
 		_bubble.visible = false
+
+
+## Where the speech bubble is on screen. Empty while nothing is being said.
+func bubble_area() -> Rect2:
+	return Rect2(position + _bubble.position, _bubble.size) if _bubble.visible else Rect2()
 
 
 func hush() -> void:

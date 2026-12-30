@@ -343,7 +343,10 @@ func _draw_card(c: Combatant, i: int) -> void:
 func _draw_enemy(foe: Combatant) -> void:
 	var f: Fighter = fighters[foe]
 	var top := f.position + Vector2(0, -f.height - 22 - foe.data.get("hover", 0))
-	_bar(Rect2(top - Vector2(32, 0), Vector2(64, 4)), float(_shown_hp.get(foe, foe.hp)) / foe.max_hp, DANGER)
+	var bar := Rect2(top - Vector2(32, 0), Vector2(64, 4))
+	# An enemy next to the party must not cover what someone is saying.
+	if not fighters.values().any(func(other: Fighter) -> bool: return other.bubble_area().intersects(bar.grow(2))):
+		_bar(bar, float(_shown_hp.get(foe, foe.hp)) / foe.max_hp, DANGER)
 	if foe.down:
 		for i in 3:
 			var turn := Time.get_ticks_msec() / 300.0 + i * TAU / 3.0
