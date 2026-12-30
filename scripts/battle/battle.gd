@@ -5,7 +5,6 @@ extends Node2D
 
 const PARTY_SPOTS := [Vector2(262, 330), Vector2(120, 318), Vector2(196, 418), Vector2(70, 408)]
 const ENEMY_SPOTS := [Vector2(676, 408), Vector2(752, 322), Vector2(870, 400)]
-const REACTIONS := {"dodge": "react_dodge", "block": "react_block", "cover": "react_cover"}
 
 @export var intro := true
 
@@ -13,10 +12,12 @@ var state := BattleState.new()
 var fighters := {}          # Combatant -> Fighter
 var finished := ""
 
-var _bark_wait := 4.0
+var _bark_wait := 9.0
 var _shake := 0.0
-var _first_chain := true
-var _first_attack := true
+# Short tips, each shown until it has been used once. They stay off after a restart.
+static var _knows_menu := false
+static var _knows_chain := false
+static var _knows_dodge := false
 
 @onready var arena: Node2D = $Arena
 @onready var camera: Camera2D = $Camera
@@ -43,21 +44,26 @@ func _add_fighter(who: Combatant, spot: Vector2) -> void:
 func _process(delta: float) -> void:
 	_shake = move_toward(_shake, 0.0, delta * 30.0)
 	camera.offset = Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
-	if hud.mode in ["skill", "target"]:
+	if hud.mode == "skill":
 		_bark_wait -= delta
 		if _bark_wait <= 0.0:
-			_bark_wait = randf_range(6.0, 10.0)
+			_bark_wait = randf_range(14.0, 24.0)
 			var talker: Combatant = state.living(state.party).pick_random()
 			fighters[talker].say(talker.data["barks"].pick_random())
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_fullscreen"):
-		var full := get_window().mode == Window.MODE_FULLSCREEN
-		get_window().mode = Window.MODE_WINDOWED if full else Window.MODE_FULLSCREEN
+		get_window().mode = Window.MODE_WINDOWED if _fullscreen() else Window.MODE_FULLSCREEN
 	elif finished != "" and event.is_action_pressed("ui_accept"):
 		get_viewport().set_input_as_handled()
 		get_tree().reload_current_scene()
+	elif finished != "" and event.is_action_pressed("ui_cancel"):
+		get_tree().quit()
+
+
+func _fullscreen() -> bool:
+	return get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
 
 
 # --- the flow of the fight ---
@@ -76,11 +82,11 @@ func _run() -> void:
 
 
 func _party_phase() -> void:
-	hud.announce("Your turn")
 	while state.outcome() == "" and not state.ready_members().is_empty():
-		hud.hint = "Arrows or mouse to choose, Enter to confirm, Esc to go back"
+		hud.hint = "" if _knows_menu else "Arrows and Enter, or the mouse"
 		var choice: Dictionary = await hud.choose_action(state.ready_members())
 		hud.hint = ""
+		_knows_menu = true
 		await _take_action(choice)
 
 
@@ -88,12 +94,12 @@ func _take_action(choice: Dictionary) -> void:
 	var actor: Combatant = choice["actor"]
 	var result := await _perform(actor, choice["skill"], choice["target"])
 	while result["can_pass"] or result["can_finish"]:
-		if _first_chain:
-			hud.hint = "You hit a weakness! Pass to a friend for a free attack. Knock everyone down for a finisher."
-			_first_chain = false
+		if not _knows_chain:
+			hud.hint = "Weak spot! Pass the turn to a friend"
+			_knows_chain = true
 		var answer: Dictionary = await hud.choose_pass(state.pass_targets(), result["can_finish"])
 		hud.hint = ""
-		if answer["kind"] == "end":
+		if answer["kind"] == "stop":
 			break
 		if answer["kind"] == "finisher":
 			await _finisher()
@@ -121,16 +127,11 @@ func _enemy_phase() -> void:
 	state.start_enemy_phase()
 	for foe in state.enemies:
 		fighters[foe].release()
-	await _wait(0.4)
-	hud.announce("Enemy turn")
-	hud.reaction_help = true
-	await _wait(1.6 if _first_attack else 0.7)
-	_first_attack = false
+	await _wait(0.8)
 	for foe in state.living(state.enemies):
 		if state.outcome() != "":
 			break
 		await _enemy_attack(foe, foe.data["attacks"].pick_random())
-	hud.reaction_help = false
 
 
 func _ending() -> void:
@@ -155,10 +156,8 @@ func _perform(actor: Combatant, skill: Dictionary, target: Combatant) -> Diction
 		var guarded := state.use_skill(actor, skill)
 		Sfx.play("block", 1.3)
 		fighter.flash(BattleHud.SP_COLOR, 0.4)
-		_float_text(fighter.chest(), "Guard", BattleHud.SP_COLOR)
 		await _wait(0.35)
 		return guarded
-	hud.announce(skill["name"])
 	var ranged: bool = skill.get("ranged", false)
 	var aims: Array[Combatant] = [target]
 	if skill["target"] == "all_enemies":
@@ -190,7 +189,6 @@ func _perform(actor: Combatant, skill: Dictionary, target: Combatant) -> Diction
 
 
 func _finisher() -> void:
-	hud.announce("TEAM FINISHER")
 	Sfx.play("pass", 0.7)
 	var living := state.living(state.party)
 	for i in living.size():
@@ -225,11 +223,12 @@ func _show_hits(hits: Array[Dictionary], element: String, big := false) -> void:
 		weak = weak or strong
 		f.flash(Color.WHITE)
 		_sparks(f.chest(), FightData.ELEMENTS[element]["color"] if element != "" else BattleHud.GOLD)
-		_float_text(f.chest(), str(hit["amount"]), BattleHud.GOLD if strong else BattleHud.PAPER, 34 if strong else 24)
-		if hit["affinity"] == "weak":
-			_float_text(f.chest() + Vector2(0, 32), "WEAK!", BattleHud.GOLD, 20)
+		if strong:
+			_float_text(f.chest(), str(hit["amount"]), BattleHud.GOLD, 38)
 		elif hit["affinity"] == "resist":
-			_float_text(f.chest() + Vector2(0, 26), "resisted", BattleHud.MUTED, 14)
+			_float_text(f.chest(), str(hit["amount"]), BattleHud.MUTED, 16)
+		else:
+			_float_text(f.chest(), str(hit["amount"]), BattleHud.PAPER, 24)
 		if hit["died"]:
 			f.die()
 		else:
@@ -246,7 +245,7 @@ func _show_hits(hits: Array[Dictionary], element: String, big := false) -> void:
 	await _wait(0.18)
 
 
-# --- enemy attacks and reactions ---
+# --- enemy attacks ---
 
 func _enemy_attack(foe: Combatant, attack: Dictionary) -> void:
 	var fighter: Fighter = fighters[foe]
@@ -274,6 +273,8 @@ func _enemy_strike(fighter: Fighter, attack: Dictionary, victims: Array[Combatan
 		var ring := ReactionRing.new()
 		ring.position = fighters[v].chest()
 		ring.duration = impact
+		ring.window = attack["dodge"]
+		ring.show_key = not _knows_dodge and v == victims[0]
 		$Effects.add_child(ring)
 		rings.append(ring)
 	Sfx.play("warn")
@@ -281,11 +282,11 @@ func _enemy_strike(fighter: Fighter, attack: Dictionary, victims: Array[Combatan
 	fighter.dash_to(fighter.position + Vector2(26, 0), impact - lunge)
 
 	var clock := 0.0
-	var reaction := "none"
-	var tried := false
+	var pressed := false
+	var dodged := false
 	var launched := false
-	var coverer: Combatant = null
-	while clock < impact or (not tried and clock < impact + FightData.RULES["late_grace"]):
+	var protector: Combatant = null
+	while clock < impact or (not pressed and clock < impact + FightData.RULES["late_grace"]):
 		await get_tree().process_frame
 		clock += get_process_delta_time()
 		if not launched and clock >= impact - lunge:
@@ -296,85 +297,76 @@ func _enemy_strike(fighter: Fighter, attack: Dictionary, victims: Array[Combatan
 					_shoot(fighter.chest() + Vector2(-40, 0), fighters[v].chest(), fighter.who.data["color"], lunge)
 			else:
 				fighter.dash_to(main.position + Vector2(88, 3), lunge)
-		for ring in rings:
-			ring.time_left = impact - clock
-		if tried:
-			continue
-		for kind: String in REACTIONS:
-			if not Input.is_action_just_pressed(REACTIONS[kind]):
-				continue
-			if kind == "cover":
-				coverer = state.coverer_for(victims[0]) if victims.size() == 1 else null
-				if coverer == null:
-					_float_text(main.chest(), "Can't cover this!", BattleHud.MUTED, 14)
-					continue
-			tried = true
-			var good := ReactionJudge.judge(kind, clock, impact)
-			if good:
-				reaction = kind
-				_show_reaction(kind, victims, coverer)
-			else:
-				_float_text(main.chest() + Vector2(0, -40), "Too early!", BattleHud.DANGER, 18)
+		if not pressed:
 			for ring in rings:
-				ring.pressed = true
-				ring.good = good
-			break
+				ring.time_left = impact - clock
+		if pressed or not Input.is_action_just_pressed("dodge"):
+			continue
+		pressed = true
+		dodged = DodgeTiming.on_time(clock, impact, attack["dodge"])
+		for ring in rings:
+			ring.pressed = true
+			ring.good = dodged
+		if dodged:
+			_knows_dodge = true
+			Sfx.play("dodge")
+			for v in victims:
+				fighters[v].pose("dodge")
+				fighters[v].dash_to(fighters[v].position + Vector2(-62, -8), 0.16)
+		else:
+			protector = _ask_for_help(attack, victims[0])
+	if not pressed:
+		protector = _ask_for_help(attack, victims[0])
+		if protector:
+			await _wait(0.1)
 	for ring in rings:
 		ring.queue_free()
 
 	var deaths: Array[Combatant] = []
 	var new_lead: Combatant = null
 	for v in victims:
-		var result := state.enemy_hit(fighter.who, attack, v, reaction)
+		var result := state.enemy_hit(attack, v, dodged, protector)
+		if dodged:
+			continue
 		var hit: Dictionary = result["hit"]
 		var f: Fighter = fighters[hit["target"]]
 		if result["new_lead"]:
 			new_lead = result["new_lead"]
-		if reaction == "dodge":
-			_float_text(f.chest(), "Dodged!  +%d SP" % FightData.RULES["dodge_sp"], BattleHud.SP_COLOR.lightened(0.3), 18)
-			continue
-		f.flash(Color.WHITE if reaction == "none" else BattleHud.SP_COLOR)
-		_float_text(f.chest(), str(hit["amount"]), BattleHud.DANGER.lightened(0.25), 28 if reaction == "none" else 20)
+		f.flash(BattleHud.SP_COLOR if protector else Color.WHITE)
+		_float_text(f.chest(), str(hit["amount"]), BattleHud.DANGER.lightened(0.25), 20 if protector else 28)
 		_sparks(f.chest(), fighter.who.data["color"])
 		if hit["died"]:
 			deaths.append(hit["target"])
-		else:
-			f.flinch(18.0 if reaction == "none" else 7.0)
-	if reaction != "dodge":
-		Sfx.play("hit" if reaction == "none" else "block")
-		_shake = 7.0 if reaction == "none" else 3.0
+		elif not protector:
+			f.flinch(18.0)
+	if not dodged:
+		Sfx.play("block" if protector else "hit")
+		_shake = 3.0 if protector else 7.0
 		await _slow_motion(0.05, 0.07)
-	await _wait(0.25)
+	await _wait(0.5 if protector else 0.25)
 	for dead in deaths:
 		await _mourn(dead)
 	if new_lead and new_lead.alive():
 		await hud.tell(new_lead, new_lead.data["lead_line"])
-		hud.announce("%s takes the lead" % new_lead.name)
-		await _wait(0.8)
 	for member in state.living(state.party):
 		fighters[member].release()
 
 
-func _show_reaction(kind: String, victims: Array[Combatant], coverer: Combatant) -> void:
-	match kind:
-		"dodge":
-			Sfx.play("dodge")
-			for v in victims:
-				fighters[v].dash_to(fighters[v].position + Vector2(-62, -8), 0.16)
-		"block":
-			Sfx.play("block", 1.4)
-			for v in victims:
-				fighters[v].flash(BattleHud.SP_COLOR, 0.3)
-		"cover":
-			Sfx.play("pass", 1.3)
-			fighters[coverer].dash_to(fighters[victims[0]].position + Vector2(40, 4), 0.12)
-			_float_text(fighters[coverer].chest(), "Cover!", BattleHud.GOLD, 18)
+## After a missed dodge a close friend may jump in front. Returns who did, or null.
+func _ask_for_help(attack: Dictionary, target: Combatant) -> Combatant:
+	var protector := state.find_protector(attack, target)
+	if protector:
+		var f: Fighter = fighters[protector]
+		Sfx.play("pass", 1.3)
+		f.pose("protect")
+		f.dash_to(fighters[target].position + Vector2(40, 4), 0.1)
+		f.say(protector.data["protect_line"], 1.2)
+	return protector
 
 
 ## Everything stops when someone dies. Two friends get to speak.
 func _mourn(dead: Combatant) -> void:
 	Sfx.play("death")
-	hud.reaction_help = false
 	Engine.time_scale = 0.35
 	await fighters[dead].die()
 	Engine.time_scale = 1.0
@@ -383,7 +375,6 @@ func _mourn(dead: Combatant) -> void:
 	friends.shuffle()
 	for friend in friends.slice(0, 2):
 		await hud.tell(friend, friend.data["grief"][dead.id])
-	hud.reaction_help = true
 
 
 # --- effects ---

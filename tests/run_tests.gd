@@ -164,39 +164,97 @@ func test_downed_enemies_stand_for_their_turn() -> void:
 
 # --- enemy turns ---
 
-func test_reactions_change_damage() -> void:
+const BITE := {"name": "x", "power": 20, "target": "one", "dodge": 0.1}
+
+
+func test_a_dodge_avoids_the_hit_and_gives_sp() -> void:
 	var b := BattleState.new()
-	var foe := member(b, "ash_hound")
-	var attack := {"name": "x", "power": 20, "target": "one"}
 	var kael := member(b, "kael")
-	b.enemy_hit(foe, attack, kael, "none")
-	check(kael.hp, 100, "full damage")
-	b.enemy_hit(foe, attack, kael, "block")
-	check(kael.hp, 92, "blocked")
+	b.enemy_hit(BITE, kael, false)
+	check(kael.hp, 100, "full damage when missed")
 	kael.sp = 10
-	b.enemy_hit(foe, attack, kael, "dodge")
-	check(kael.hp, 92, "dodged")
+	b.enemy_hit(BITE, kael, true)
+	check(kael.hp, 100, "no damage when dodged")
 	check(kael.sp, 15, "dodge gives sp")
 
 
-func test_cover_moves_a_smaller_hit_to_the_healthiest_friend() -> void:
+# --- friends who step in ---
+
+## Kael and Mira are close, Mira and Rook are not. The dice always say yes.
+func bonded(bonds := {"kael+mira": 80, "mira+rook": 20}) -> BattleState:
 	var b := BattleState.new()
-	var attack := {"name": "x", "power": 20, "target": "one"}
+	b.bonds = bonds
+	b.roll = func() -> float: return 0.0
+	return b
+
+
+func test_bonds_are_the_same_in_both_directions() -> void:
+	var b := bonded()
+	check(b.bond(member(b, "kael"), member(b, "mira")), 80, "kael to mira")
+	check(b.bond(member(b, "mira"), member(b, "kael")), 80, "mira to kael")
+	check(b.bond(member(b, "kael"), member(b, "sera")), 0, "strangers")
+
+
+func test_close_friend_steps_in_and_takes_a_smaller_hit() -> void:
+	var b := bonded()
 	var mira := member(b, "mira")
-	check(b.coverer_for(mira).id, "kael", "healthiest friend")
-	var result := b.enemy_hit(member(b, "ash_hound"), attack, mira, "cover")
+	var protector := b.find_protector(BITE, mira)
+	check(protector, member(b, "kael"), "kael is close enough")
+	var result := b.enemy_hit(BITE, mira, false, protector)
 	check(mira.hp, 78, "mira is safe")
 	check(member(b, "kael").hp, 108, "kael takes 60%")
-	check(result["hit"]["target"].id, "kael", "result names who was hit")
+	check(result["hit"]["target"], member(b, "kael"), "result names who was hit")
+
+
+func test_nobody_steps_in_when_the_bond_is_low() -> void:
+	var b := bonded({"mira+rook": 49})
+	check(b.find_protector(BITE, member(b, "mira")), null, "just below the limit")
+	b.bonds = {"mira+rook": 50}
+	check(b.find_protector(BITE, member(b, "mira")), member(b, "rook"), "just at the limit")
+
+
+func test_nobody_steps_in_if_it_would_kill_them() -> void:
+	var b := bonded()
+	member(b, "kael").hp = 12
+	check(b.find_protector(BITE, member(b, "mira")), null, "12 damage would kill")
+	member(b, "kael").guarding = true
+	check(b.find_protector(BITE, member(b, "mira")), member(b, "kael"), "guarding makes it survivable")
+	member(b, "kael").hp = 0
+	check(b.find_protector(BITE, member(b, "mira")), null, "the dead can't help")
+
+
+func test_stepping_in_is_not_guaranteed_and_likelier_for_closer_friends() -> void:
+	var b := bonded({"kael+mira": 50})
+	b.roll = func() -> float: return 0.5
+	check(b.find_protector(BITE, member(b, "mira")), null, "unlucky")
+	b.bonds = {"kael+mira": 100}
+	check(b.find_protector(BITE, member(b, "mira")), member(b, "kael"), "same luck, closer friend")
+	b.roll = func() -> float: return 0.99
+	check(b.find_protector(BITE, member(b, "mira")), null, "never certain")
+
+
+func test_only_the_closest_friend_gets_a_try() -> void:
+	var b := bonded({"kael+mira": 60, "mira+sera": 90})
+	check(b.find_protector(BITE, member(b, "mira")), member(b, "sera"), "sera is closer")
+	var tries := [0]
+	b.roll = func() -> float:
+		tries[0] += 1
+		return 0.99
+	check(b.find_protector(BITE, member(b, "mira")), null, "unlucky")
+	check(tries[0], 1, "kael doesn't get a second chance at it")
+
+
+func test_nobody_can_step_in_against_an_attack_on_everyone() -> void:
+	var b := bonded()
+	check(b.find_protector({"power": 5, "target": "all"}, member(b, "mira")), null, "all are hit")
 
 
 func test_guard_halves_damage_until_next_party_phase() -> void:
 	var b := BattleState.new()
 	var kael := member(b, "kael")
-	var attack := {"name": "x", "power": 20, "target": "one"}
 	act(b, "kael", "guard")
 	b.start_enemy_phase()
-	b.enemy_hit(member(b, "ash_hound"), attack, kael, "none")
+	b.enemy_hit(BITE, kael, false)
 	check(kael.hp, 110, "halved")
 	b.start_party_phase()
 	check(kael.guarding, false, "guard ends")
@@ -208,7 +266,7 @@ func test_companion_takes_the_lead_when_the_lead_dies() -> void:
 	var b := BattleState.new()
 	var kael := member(b, "kael")
 	kael.hp = 5
-	var result := b.enemy_hit(member(b, "ash_hound"), {"name": "x", "power": 20, "target": "one"}, kael, "none")
+	var result := b.enemy_hit(BITE, kael, false)
 	check(result["hit"]["died"], true, "kael dies")
 	check(result["new_lead"].id, "mira", "next living member leads")
 	check(b.lead.id, "mira", "lead moved")
@@ -221,7 +279,7 @@ func test_companion_takes_the_lead_when_the_lead_dies() -> void:
 func test_companion_death_keeps_the_lead() -> void:
 	var b := BattleState.new()
 	member(b, "sera").hp = 1
-	var result := b.enemy_hit(member(b, "ash_hound"), {"name": "x", "power": 20, "target": "one"}, member(b, "sera"), "none")
+	var result := b.enemy_hit(BITE, member(b, "sera"), false)
 	check(result["new_lead"], null, "no change")
 	check(b.lead.id, "kael", "kael still leads")
 
@@ -241,13 +299,21 @@ func test_victory_and_defeat() -> void:
 
 # --- reaction timing ---
 
-func test_reaction_windows() -> void:
-	check(ReactionJudge.judge("dodge", 0.90, 1.0), true, "dodge just before")
-	check(ReactionJudge.judge("dodge", 0.75, 1.0), false, "dodge too early")
-	check(ReactionJudge.judge("block", 0.75, 1.0), true, "block is easier")
-	check(ReactionJudge.judge("cover", 0.75, 1.0), true, "cover is easier")
-	check(ReactionJudge.judge("dodge", 1.04, 1.0), true, "slightly late is forgiven")
-	check(ReactionJudge.judge("block", 1.2, 1.0), false, "too late")
+func test_dodge_timing_depends_on_the_attack() -> void:
+	check(DodgeTiming.on_time(0.92, 1.0, 0.1), true, "inside the window")
+	check(DodgeTiming.on_time(0.88, 1.0, 0.1), false, "too early")
+	check(DodgeTiming.on_time(0.92, 1.0, 0.05), false, "same press, stricter attack")
+	check(DodgeTiming.on_time(1.04, 1.0, 0.1), true, "a hair late is forgiven")
+	check(DodgeTiming.on_time(1.06, 1.0, 0.1), false, "too late")
+
+
+func test_every_attack_has_its_own_dodge_window() -> void:
+	var windows := {}
+	for foe in FightData.ENEMIES:
+		for attack in foe["attacks"]:
+			check(attack.get("dodge", 0.0) > 0.0, true, attack["name"] + " can be dodged")
+			windows[attack.get("dodge", 0.0)] = true
+	check(windows.size() >= 5, true, "the windows really differ")
 
 
 func test_action_outside_a_chain_starts_a_new_one() -> void:
@@ -289,6 +355,13 @@ func test_missing_pose_falls_back_to_idle() -> void:
 	var folder := "res://art/characters/kael"
 	check(SpriteArt.load_pose(folder, "no_such_pose"), load(folder + "/idle.png"), "idle used")
 	check(SpriteArt.load_pose(folder, "attack"), load(folder + "/attack.png"), "real pose used")
+
+
+func test_every_icon_exists() -> void:
+	for element in FightData.ELEMENTS:
+		check(ResourceLoader.exists("res://art/ui/elements/%s.png" % element), true, element)
+	for icon in ["crown", "shield", "stun", "finisher", "stop", "cursor", "panel"]:
+		check(ResourceLoader.exists("res://art/ui/%s.png" % icon), true, icon)
 
 
 func test_every_fighter_in_the_data_has_art() -> void:

@@ -1,7 +1,7 @@
 """Draws the placeholder characters and sounds. Needs: pip install pillow numpy
 
-Only rerun this if you want the placeholders back: it OVERWRITES the PNGs in
-art/characters and art/enemies. It is not part of the game.
+Only rerun this if you want the placeholders back: it OVERWRITES the
+PNGs in the art folder. It is not part of the game.
 """
 import math, os, sys, wave
 import numpy as np
@@ -441,6 +441,42 @@ def background():
     img.save(path)
 
 
+def icons():
+    """Rough 16x16 symbols and the 48x48 frame behind menus and cards."""
+    def save(name, color, draw_fn, size=16):
+        img = Image.new("RGBA", (size, size))
+        draw_fn(ImageDraw.Draw(img), rgb(color), mix(rgb(color), (255, 255, 255), .5), mix(rgb(color), (18, 10, 28), .75))
+        path = os.path.join(ROOT, "art", "ui", name + ".png")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        img.save(path)
+
+    def poly(*shapes):
+        def fn(d, c, l, k):
+            tone = {"c": c, "l": l, "k": k}
+            for t, pts in shapes:
+                d.polygon(pts, fill=tone[t], outline=k)
+        return fn
+
+    save("elements/blade", "d8dee9", poly(("c", [(14, 1), (14, 4), (6, 11), (4, 9), (11, 1)]), ("l", [(2, 8), (7, 13), (5, 14), (1, 10)]), ("c", [(1, 14), (4, 11), (4, 14)])))
+    save("elements/pierce", "e6c07b", poly(("c", [(1, 13), (11, 3), (12, 5), (3, 14)]), ("l", [(8, 1), (14, 1), (14, 7)])))
+    save("elements/fire", "ff8a4c", poly(("c", [(8, 0), (12, 6), (13, 11), (10, 15), (5, 15), (2, 11), (3, 6), (5, 8)]), ("l", [(8, 8), (10, 12), (8, 14), (6, 12)])))
+    save("elements/frost", "7fd4ff", poly(("c", [(8, 0), (12, 8), (8, 15), (4, 8)]), ("l", [(8, 4), (9, 8), (8, 11), (7, 8)])))
+    save("elements/light", "fff2a8", poly(("c", [(8, 0), (10, 6), (15, 8), (10, 10), (8, 15), (6, 10), (1, 8), (6, 6)]), ("l", [(8, 6), (10, 8), (8, 10), (6, 8)])))
+    save("elements/shadow", "b48cff", poly(("c", [(10, 1), (6, 2), (3, 5), (2, 9), (5, 13), (9, 15), (13, 13), (8, 10), (7, 6)])))
+    save("crown", "ffd166", poly(("c", [(2, 13), (1, 4), (5, 8), (8, 2), (11, 8), (15, 4), (14, 13)])))
+    save("shield", "5aa9e6", poly(("c", [(2, 2), (8, 1), (14, 2), (13, 10), (8, 15), (3, 10)]), ("l", [(5, 4), (8, 4), (8, 11), (5, 8)])))
+    save("heal", "5fd38d", poly(("c", [(6, 2), (10, 2), (10, 6), (14, 6), (14, 10), (10, 10), (10, 14), (6, 14), (6, 10), (2, 10), (2, 6), (6, 6)])))
+    save("stun", "ffd166", poly(("c", [(8, 1), (10, 6), (15, 6), (11, 9), (13, 14), (8, 11), (3, 14), (5, 9), (1, 6), (6, 6)])))
+    save("finisher", "ff5a5f", poly(("c", [(1, 1), (4, 1), (15, 12), (12, 15)]), ("l", [(15, 1), (12, 1), (1, 12), (4, 15)])))
+    save("stop", "a99fb8", poly(("c", [(3, 1), (8, 6), (13, 1), (15, 3), (10, 8), (15, 13), (13, 15), (8, 10), (3, 15), (1, 13), (6, 8), (1, 3)])))
+    save("cursor", "ffd166", poly(("c", [(2, 3), (14, 3), (8, 14)])))
+
+    def panel(d, c, l, k):
+        d.rounded_rectangle((0, 0, 47, 47), 5, fill=(23, 16, 34, 232), outline=(12, 8, 18, 255))
+        d.rounded_rectangle((1, 1, 46, 46), 4, outline=(92, 74, 104, 255))
+    save("panel", "5c4a68", panel, 48)
+
+
 def sound(name, seconds, fn, volume=0.5):
     rate = 22050
     t = np.arange(int(rate * seconds)) / rate
@@ -475,6 +511,7 @@ def make_sounds():
 
 
 if __name__ == "__main__":
-    draw_all()
-    background()
-    make_sounds()
+    # Name parts to redraw only those: python tools/make_placeholders.py icons sounds
+    parts = {"fighters": draw_all, "background": background, "icons": icons, "sounds": make_sounds}
+    for part in sys.argv[1:] or parts:
+        parts[part]()

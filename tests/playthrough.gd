@@ -1,13 +1,17 @@
 extends SceneTree
 ## Plays whole fights through real key presses and reports how they went.
 ##   godot --headless --fixed-fps 60 --path . -s tests/playthrough.gd -- skill=good fights=3
-## skill: good (chains and reacts), learning (reacts half the time), none (never reacts)
+## skill: good (steady hands), learning (shaky timing), none (never dodges or passes)
 ## shots=<folder> saves pictures (needs a window, so leave out --headless)
 ## mouse=yes plays by clicking instead of with the keyboard
 ## weaken=<id> starts the first fight with that party member almost dead ("all" for everyone)
 
 const FOE_WEAK := {"kael": {"ash_hound": 0}, "mira": {"ash_hound": 1, "bone_knight": 0},
 	"rook": {"gloom_wisp": 0}, "sera": {"bone_knight": 0, "gloom_wisp": 0}}
+
+## A key press reaches the game about this many seconds after the bot decides on it
+## (measured: two frames and a bit).
+const INPUT_DELAY := 0.038
 
 var skill := "good"
 var fights := 1
@@ -20,7 +24,12 @@ var frames := 0
 var busy := false
 var seen := {}
 var goal := {}
-var react_roll := {}
+var aim := {}
+var was_dodging := false
+var helping := {}
+var strikes := 0
+var dodges := 0
+var protections := 0
 var stuck := 0
 var last_state := ""
 
@@ -87,9 +96,15 @@ func _play_with_mouse() -> void:
 			_click(0)
 
 
-func _shot(name: String) -> void:
+## Saves a picture the first time this name comes up. Returns true if it did.
+func _shot(name: String) -> bool:
 	if shots == "" or seen.has(name):
-		return
+		return false
+	_save(name)
+	return true
+
+
+func _save(name: String) -> void:
 	seen[name] = true
 	busy = true
 	RenderingServer.render_loop_enabled = true
@@ -136,14 +151,14 @@ func _tick() -> void:
 	match hud.mode:
 		"talk":
 			if hud._line_age > 1.8:
-				_shot("talk_" + str(hud._speaker.id) + str(battle.state.living(battle.state.party).size()))
+				if _shot("talk_%s%d" % [hud._speaker.id, battle.state.living(battle.state.party).size()]):
+					return
 				_press("ui_accept")
 		"skill":
 			_pick_skill()
 		"target":
 			if hud.targets[hud.index].id == goal.get("foe", "") or hud.targets[hud.index].is_party:
-				if not seen.has("target") and shots != "":
-					_shot("target")
+				if _shot("target") or (battle.state.round_number > 1 and _shot("target_known")):
 					return
 				goal = {}
 				_press("ui_accept")
@@ -153,9 +168,10 @@ func _tick() -> void:
 			else:
 				_press("ui_right")
 		"pass":
-			_shot("pass_finisher" if hud._options[0]["kind"] == "finisher" else "pass")
+			if _shot("pass_finisher" if hud._options[0]["kind"] == "finisher" else "pass"):
+				return
 			if skill == "none" and hud._options[0]["kind"] != "finisher":
-				if hud._options[hud.index]["kind"] == "end":
+				if hud._options[hud.index]["kind"] == "stop":
 					_press("ui_accept")
 				else:
 					_press("ui_down")
@@ -190,30 +206,50 @@ func _pick_skill() -> void:
 	elif hud.index != goal["row"]:
 		_press("ui_down")
 	else:
-		_shot("skill_chain" if hud._locked else "skill")
-		if battle.state.links == 2:
-			_shot("skill_chain3")
+		if _shot("skill_chain" if hud._locked else "skill") or (battle.state.links == 2 and _shot("skill_chain3")):
+			return
 		_press("ui_accept")
 
 
+## Aims for the middle of the band, with a human-like timing error.
 func _react() -> void:
 	for ring in battle.get_node("Effects").get_children():
 		if not ring is ReactionRing:
 			continue
+		if not aim.has(ring):
+			aim[ring] = (ring.window - FightData.RULES["late_grace"]) / 2.0 + INPUT_DELAY \
+				+ randfn(0.0, {"good": 0.035, "learning": 0.07, "none": 0.0}[skill])
+			strikes += 1
 		if ring.time_left < ring.duration * 0.45:
 			_shot("ring")
-		if not react_roll.has(ring):
-			react_roll[ring] = randf() < {"good": 0.9, "learning": 0.5, "none": 0.0}[skill]
-		if react_roll[ring] and not ring.pressed and ring.time_left < 0.1:
-			_press(["react_dodge", "react_block", "react_cover"].pick_random())
-			_shot("reacting")
-		return
+		if skill != "none" and not ring.pressed and ring.time_left <= aim[ring]:
+			_press("dodge")
+		if ring.pressed and not ring.good:
+			_shot("missed")
+		break
+	# The ring can be gone within a frame, so look at the characters instead.
+	var dodging: bool = battle.state.party.any(func(c): return battle.fighters[c]._pose == "dodge")
+	if dodging and not was_dodging:
+		dodges += 1
+		_shot("dodged")
+	was_dodging = dodging
+	for c in battle.state.party:
+		var protecting: bool = battle.fighters[c]._pose == "protect"
+		if protecting and not helping.has(c):
+			helping[c] = true
+			protections += 1
+			_shot("protect")
+		elif not protecting:
+			helping.erase(c)
 
 
 func _report() -> void:
 	var state: BattleState = battle.state
-	print("%s: %s in %d rounds, %d s, alive %s, lead %s" % [skill, battle.finished, state.round_number,
-		frames / 60, state.living(state.party).map(func(c): return "%s %d/%d" % [c.name, c.hp, c.max_hp]), state.lead.name])
+	print("%s: %s in %d rounds, %d s, dodged %d of %d, protected %d, alive %s, lead %s" % [skill, battle.finished,
+		state.round_number, frames / 60, dodges, strikes, protections, state.living(state.party).map(func(c): return "%s %d/%d" % [c.name, c.hp, c.max_hp]), state.lead.name])
+	strikes = 0
+	dodges = 0
+	protections = 0
 	fights -= 1
 	if fights <= 0:
 		quit()
