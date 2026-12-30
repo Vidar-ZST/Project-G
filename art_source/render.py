@@ -83,9 +83,10 @@ def main():
             if args.anim and anim != args.anim:
                 continue
             n = info["frames"]
-            strip = Image.new("RGBA", (sheet["w"] * n, sheet["h"]))
+            across = sheet["tiles"] or n
+            strip = Image.new("RGBA", (sheet["w"] * across, sheet["h"] * (n // across)))
             for i in range(n):
-                strip.paste(frame(lua, sheet, anim, i + 1, n), (i * sheet["w"], 0))
+                strip.paste(frame(lua, sheet, anim, i + 1, n), (i % across * sheet["w"], i // across * sheet["h"]))
             target = out / path / f"{anim}.png" if not sheet["single"] else out / f"{path}.png"
             target.parent.mkdir(parents=True, exist_ok=True)
             strip.save(target, optimize=True)
